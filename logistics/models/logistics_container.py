@@ -286,11 +286,12 @@ class LogisticsContainer(models.Model):
         return records
 
     def write(self, vals):
-        # Identify containers going from no number → a number (for ref sync)
-        if vals.get('container_number'):
-            no_number_before = self.filtered(lambda c: not c.container_number)
-        else:
-            no_number_before = self.env['logistics.container']
+        # Line refs start with the container number ('False' while it has none):
+        # remember each container's current prefix so it can be swapped below.
+        old_ref_prefixes = {
+            container.id: f"{container.container_number or 'False'}/"
+            for container in self
+        } if vals.get('container_number') else {}
 
         # Keep Status and Child State consistent when they're written outside the
         # form onchange (list multi-edit, imports): a child state implies its parent.
@@ -314,15 +315,15 @@ class LogisticsContainer(models.Model):
                     {'child_state_id': self._first_child_state(state).id},
                 )
 
-        # Sync internal_ref: replace '/False/' with the real container number
-        for container in no_number_before:
-            lines_to_fix = container.container_line_ids.filtered(
-                lambda l: l.internal_ref and '/False/' in l.internal_ref
-            )
-            for line in lines_to_fix:
-                line.internal_ref = line.internal_ref.replace(
-                    '/False/', f'/{container.container_number}/', 1
-                )
+        # Sync internal_ref ('<container number>/<agreement>/<seq>') with the new number
+        for container in self.filtered(lambda c: c.id in old_ref_prefixes):
+            old_prefix = old_ref_prefixes[container.id]
+            new_prefix = f'{container.container_number}/'
+            if old_prefix == new_prefix:
+                continue
+            for line in container.container_line_ids:
+                if line.internal_ref and line.internal_ref.startswith(old_prefix):
+                    line.internal_ref = new_prefix + line.internal_ref[len(old_prefix):]
 
         if needs_sync and not self.env.context.get('from_bl_req_sync'):
             bls = self.env['logistics.bill.lading']
