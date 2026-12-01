@@ -197,7 +197,8 @@ class LogisticsContainerLine(models.Model):
         related='container_id.wh_arriving_date', store=True,
     )
     destination_country_id = fields.Many2one(
-        'res.country', string='Destination Country', tracking=True,
+        'res.country', string='Destination Country',
+        related='container_id.destination_country_id', store=True,
     )
     dest_city_id = fields.Many2one(
         'res.country.state', string='Destination City',
